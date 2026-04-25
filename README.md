@@ -33,7 +33,7 @@ In addition, for the privacy of the Iowa SHL group testing data, we create a sim
 
 ```r
 # A demo example to run 500 repetitions in one machine.
-task_id <- 1	
+task_id <- 42	
 nreps <- 500
 Ns <- c(3000, 5000)
 pool_sizes <- c(5, 10)
