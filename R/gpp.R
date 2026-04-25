@@ -151,6 +151,10 @@ gpp_mcmc <- function(chain_id=1, data, options=mcmc_options()){
 	delta2 <- rep(1, nbeta)
 	large_vars <- rep(50/4, nalpha)
 
+	ip <- rep(1, nalpha)
+	ipf <- rep(1, nalpha)
+	ipv <- rep(1, nalpha)
+
 	# storage
 	if(!dir.exists(outdir)) dir.create(outdir, recursive=TRUE, showWarnings = FALSE)
 
@@ -213,6 +217,16 @@ gpp_mcmc <- function(chain_id=1, data, options=mcmc_options()){
 		space=H5S$new(dims=c(nkeep, nbeta), maxdims=c(nkeep, nbeta)),chunk_dims=c(nkeep,1))
 	delta2_store_tmp <- matrix(NA, nmem, nbeta)
 
+	# create theta1_store
+	theta1_store <- chain$create_dataset(name="theta1_store", dtype=h5types$H5T_NATIVE_FLOAT, 
+		space=H5S$new(dims=c(nkeep,nalpha), maxdims=c(nkeep,nalpha)),chunk_dims=c(nkeep,1))
+	theta1_store_tmp <- matrix(NA, nmem, nalpha)
+
+	# create theta2_store
+	theta2_store <- chain$create_dataset(name="theta2_store", dtype=h5types$H5T_NATIVE_FLOAT, 
+		space=H5S$new(dims=c(nkeep,nalpha), maxdims=c(nkeep,nalpha)),chunk_dims=c(nkeep,1))
+	theta2_store_tmp <- matrix(NA, nmem, nalpha)
+
 	# ----- summary statistics store required ------ 
 
 	# create prevalence store
@@ -237,8 +251,20 @@ gpp_mcmc <- function(chain_id=1, data, options=mcmc_options()){
 
 	# create posterior inclusion probability for varying effect
 	pip2_store <- chain$create_dataset(name="pip2_store", dtype=h5types$H5T_NATIVE_FLOAT, 
-	space=H5S$new(dims=c(nkeep,nbeta), maxdims=c(nkeep,nbeta)),chunk_dims=c(nkeep,1))
-	pip2_store_tmp <- matrix(0, nmem, nbeta)
+	space=H5S$new(dims=c(nkeep,nalpha), maxdims=c(nkeep,nalpha)),chunk_dims=c(nkeep,1))
+	pip2_store_tmp <- matrix(0, nmem, nalpha)
+
+	ip_store <- chain$create_dataset(name="ip_store", dtype=h5types$H5T_NATIVE_FLOAT, 
+	space=H5S$new(dims=c(nkeep,nalpha), maxdims=c(nkeep,nalpha)),chunk_dims=c(nkeep,1))
+	ip_store_tmp <- matrix(0, nmem, nalpha)
+
+	ipf_store <- chain$create_dataset(name="ipf_store", dtype=h5types$H5T_NATIVE_FLOAT, 
+	space=H5S$new(dims=c(nkeep,nalpha), maxdims=c(nkeep,nalpha)),chunk_dims=c(nkeep,1))
+	ipf_store_tmp <- matrix(0, nmem, nalpha)
+
+	ipv_store <- chain$create_dataset(name="ipv_store", dtype=h5types$H5T_NATIVE_FLOAT, 
+	space=H5S$new(dims=c(nkeep,nalpha), maxdims=c(nkeep,nalpha)),chunk_dims=c(nkeep,1))
+	ipv_store_tmp <- matrix(0, nmem, nalpha)
 
 	niter 	<- nburn + nkeep * nthin
 
@@ -260,7 +286,7 @@ gpp_mcmc <- function(chain_id=1, data, options=mcmc_options()){
 			out <- -0.5*determinant(C_knots_inv_d, logarithm=TRUE)$modulus - 0.5*log(Sigma_delta_d) + 0.5*Sigma_delta_d%*%Mu_delta_d^2
 		}
 
-		# (delta_1d, delta_2d) = (1, 0)
+		# (delta_1d, delta_2d) = (1, 1)
 		if(case==3){
 			Sigma_delta_d <- t(GdP_d*omega)%*%GdP_d + rbind(c(1/large_var,rep(0,nknots)), cbind(0, C_knots_inv_d))
 			Mu_delta_d <- solve(Sigma_delta_d)%*%t(GdP_d*omega)%*%h_delta_d
@@ -360,7 +386,7 @@ gpp_mcmc <- function(chain_id=1, data, options=mcmc_options()){
 
 		# update delta1 and delta2
 		nmixed <- sample(1:nbeta,nbeta,replace=FALSE)
-		for(d in nmixed){
+		for(d in nmixed) {
 			if(d!=1&dirac&iter>0){
 				G_d 			<- G_list[[d]]
 				P_d 			<- config$E_mat%*%Q_list[[d]]
@@ -368,7 +394,6 @@ gpp_mcmc <- function(chain_id=1, data, options=mcmc_options()){
 				C_knots_inv_d 	<- R_knots_inv_list[[d]]*beta_config[3,d]
 
 				# (0, 0)
-				delta_00_d 	<- delta_list[[1]]
 				loglikeli_00 <- do_loglikeli_d(case=1, 
 					C_knots_d=C_knots_d, 
 					C_knots_inv_d=C_knots_inv_d, 
@@ -378,7 +403,6 @@ gpp_mcmc <- function(chain_id=1, data, options=mcmc_options()){
 					large_var=large_vars[d])
 
 				# (1, 0)
-				delta_10_d 	<- delta_list[[2]]
 				h_10_delta 	<- h - fixs - lins - rands + X[,d]*alpha[d] 
 				loglikeli_10 <- do_loglikeli_d(case=2, 
 					C_knots_d=C_knots_d, 
@@ -389,10 +413,9 @@ gpp_mcmc <- function(chain_id=1, data, options=mcmc_options()){
 					large_var=large_vars[d])
 
 				# (1, 1)
-				delta_11_d	<- delta_list[[3]]
-				GdP_11_d 	<- cbind(X[,d], X[,d]*P_d)
-				h_11_delta 	<- h - fixs - lins - rands + X[,d]*beta[,d] + X[,d]*alpha[d] 
-				loglikeli_11 <- do_loglikeli_d(case=3, 
+				GdP_11_d 		<- cbind(X[,d], X[,d]*P_d)
+				h_11_delta 		<- h - fixs - lins - rands + X[,d]*beta[,d] + X[,d]*alpha[d] 
+				loglikeli_11 	<- do_loglikeli_d(case=3, 
 					C_knots_d=C_knots_d, 
 					C_knots_inv_d=C_knots_inv_d, 
 					GdP_d=GdP_11_d,
@@ -405,8 +428,13 @@ gpp_mcmc <- function(chain_id=1, data, options=mcmc_options()){
 				p11 <- 1/((1-theta1[d])/(theta1[d]*theta2[d])*exp(loglikeli_00-loglikeli_11) + (1-theta2[d])/theta2[d]*exp(loglikeli_10-loglikeli_11) + 1)
 				
 				draw <- rcat(1, c(p00, p10, p11), c(0,1,2))
+
 			}else{
 				
+				p00 <- 0
+				p10 <- 0
+				p11 <- 1
+
 				if(cdc){
 					#"Intercept ", "Race ", "New Partner", "Multiple Partners", "Contact ", "Symptoms ", "Cervical Friability ", "Cervicitis ", "PID "
 					if(d==1) draw <- 2 # intercept
@@ -424,6 +452,10 @@ gpp_mcmc <- function(chain_id=1, data, options=mcmc_options()){
 
 			}
 		
+			ip[d] <- 1 - p00
+			ipf[d] <- p10
+			ipv[d] <- p11
+
 			if(draw==2){
 
 				delta1[d] <- 1
@@ -503,6 +535,8 @@ gpp_mcmc <- function(chain_id=1, data, options=mcmc_options()){
 				lins <- X_lin%*%alpha
 			}
 		}
+
+
 		# display
 		if(iter%%ndisp==0&ndisp>0){
 			if(iter > nburn){
@@ -549,9 +583,16 @@ gpp_mcmc <- function(chain_id=1, data, options=mcmc_options()){
 				delta1_store_tmp[ikeep, ]		<- delta1
 				delta2_store_tmp[ikeep, ]		<- delta2
 
+				theta1_store_tmp[ikeep, ]		<- theta1
+				theta2_store_tmp[ikeep, ]		<- theta2
+
 				pip0_store_tmp[ikeep, ] 		<- 1.0*I(delta1==0&delta2==0)
 				pip1_store_tmp[ikeep, ] 		<- 1.0*I(delta1==1&delta2==0)
 				pip2_store_tmp[ikeep, ] 		<- 1.0*I(delta1==1&delta2==1)
+
+				ip_store_tmp[ikeep, ] 			<- ip
+				ipf_store_tmp[ikeep, ] 			<- ipf
+				ipv_store_tmp[ikeep, ] 			<- ipv
 				
 			}
 			if(ikeep==nmem){
@@ -575,9 +616,17 @@ gpp_mcmc <- function(chain_id=1, data, options=mcmc_options()){
 
 				delta1_store[slice, ]		<- delta1_store_tmp
 				delta2_store[slice, ]		<- delta2_store_tmp 
+
+				theta1_store[slice, ]		<- theta1_store_tmp
+				theta2_store[slice, ]		<- theta2_store_tmp 
+
 				pip0_store[slice, ]			<- pip0_store_tmp
 				pip1_store[slice, ]			<- pip1_store_tmp
 				pip2_store[slice, ]			<- pip2_store_tmp
+
+				ip_store[slice, ]			<- ip_store_tmp
+				ipf_store[slice, ]			<- ipf_store_tmp
+				ipv_store[slice, ]			<- ipv_store_tmp
 
 				ikeep <- 0
 			}
@@ -715,6 +764,20 @@ gpp_estimate <- function(data, options=mcmc_options()){
 	delta2_hat_lower <- post_delta2_hat$lower
 	delta2_hat_upper <- post_delta2_hat$upper
 
+	post_theta1_hat <- post_mean(data$name, options, 'theta1', ncol(data$X))
+	theta1_hat <- post_theta1_hat$mean
+	theta1_hat_med <- post_theta1_hat$median
+	theta1_hat_std <- post_theta1_hat$std
+	theta1_hat_lower <- post_theta1_hat$lower
+	theta1_hat_upper <- post_theta1_hat$upper
+
+	post_theta2_hat <- post_mean(data$name, options, 'theta2', ncol(data$X))
+	theta2_hat <- post_theta2_hat$mean
+	theta2_hat_med <- post_theta2_hat$median
+	theta2_hat_std <- post_theta2_hat$std
+	theta2_hat_lower <- post_theta2_hat$lower
+	theta2_hat_upper <- post_theta2_hat$upper
+
 	post_pip0_hat <- post_mean(data$name, options, 'pip0', ncol(data$X))
 	pip0_hat <- post_pip0_hat$mean
 	pip0_hat_med <- post_pip0_hat$median
@@ -735,6 +798,27 @@ gpp_estimate <- function(data, options=mcmc_options()){
 	pip2_hat_std <- post_pip2_hat$std
 	pip2_hat_lower <- post_pip2_hat$lower
 	pip2_hat_upper <- post_pip2_hat$upper
+
+	post_ip_hat <- post_mean(data$name, options, 'ip', ncol(data$X))
+	ip_hat <- post_ip_hat$mean
+	ip_hat_med <- post_ip_hat$median
+	ip_hat_std <- post_ip_hat$std
+	ip_hat_lower <- post_ip_hat$lower
+	ip_hat_upper <- post_ip_hat$upper
+
+	post_ipf_hat <- post_mean(data$name, options, 'ipf', ncol(data$X))
+	ipf_hat <- post_ipf_hat$mean
+	ipf_hat_med <- post_ipf_hat$median
+	ipf_hat_std <- post_ipf_hat$std
+	ipf_hat_lower <- post_ipf_hat$lower
+	ipf_hat_upper <- post_ipf_hat$upper
+
+	post_ipv_hat <- post_mean(data$name, options, 'ipv', ncol(data$X))
+	ipv_hat <- post_ipv_hat$mean
+	ipv_hat_med <- post_ipv_hat$median
+	ipv_hat_std <- post_ipv_hat$std
+	ipv_hat_lower <- post_ipv_hat$lower
+	ipv_hat_upper <- post_ipv_hat$upper
 
 	post_prevalence_hat <- post_mean(data$name, options, 'prevalence', 1)
 	prevalence_hat <- post_prevalence_hat$mean
@@ -771,8 +855,13 @@ gpp_estimate <- function(data, options=mcmc_options()){
 		ntests_hat=ntests_hat, ntests_hat_med=ntests_hat_med, ntests_hat_std=ntests_hat_std, ntests_hat_lower=ntests_hat_lower, ntests_hat_upper=ntests_hat_upper,
 		delta1_hat=delta1_hat, delta1_hat_med=delta1_hat_med, delta1_hat_std=delta1_hat_std, delta1_hat_lower=delta1_hat_lower, delta1_hat_upper=delta1_hat_upper,
 		delta2_hat=delta2_hat, delta2_hat_med=delta2_hat_med, delta2_hat_std=delta2_hat_std, delta2_hat_lower=delta2_hat_lower, delta2_hat_upper=delta2_hat_upper,
+		theta1_hat=delta1_hat, theta1_hat_med=theta1_hat_med, theta1_hat_std=theta1_hat_std, theta1_hat_lower=theta1_hat_lower, theta1_hat_upper=theta1_hat_upper,
+		theta2_hat=delta2_hat, theta2_hat_med=theta2_hat_med, theta2_hat_std=theta2_hat_std, theta2_hat_lower=theta2_hat_lower, theta2_hat_upper=theta2_hat_upper,
 		pip0_hat=pip0_hat, pip0_hat_med=pip0_hat_med, pip0_hat_std=pip0_hat_std, pip0_hat_lower=pip0_hat_lower, pip0_hat_upper=pip0_hat_upper,
 		pip1_hat=pip1_hat, pip1_hat_med=pip1_hat_med, pip1_hat_std=pip1_hat_std, pip1_hat_lower=pip1_hat_lower, pip1_hat_upper=pip1_hat_upper,
-		pip2_hat=pip2_hat, pip2_hat_med=pip2_hat_med, pip2_hat_std=pip2_hat_std, pip2_hat_lower=pip2_hat_lower, pip2_hat_upper=pip2_hat_upper
+		pip2_hat=pip2_hat, pip2_hat_med=pip2_hat_med, pip2_hat_std=pip2_hat_std, pip2_hat_lower=pip2_hat_lower, pip2_hat_upper=pip2_hat_upper,
+		ip_hat=ip_hat, ip_hat_med=ip_hat_med, ip_hat_std=ip_hat_std, ip_hat_lower=ip_hat_lower, ip_hat_upper=ip_hat_upper,
+		ipf_hat=ipf_hat, ipf_hat_med=ipf_hat_med, ipf_hat_std=ipf_hat_std, ipf_hat_lower=ipf_hat_lower, ipf_hat_upper=ipf_hat_upper,
+		ipv_hat=ipv_hat, ipv_hat_med=ipv_hat_med, ipv_hat_std=ipv_hat_std, ipv_hat_lower=ipv_hat_lower, ipv_hat_upper=ipv_hat_upper
 		))
 }

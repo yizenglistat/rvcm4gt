@@ -1,7 +1,8 @@
 rm(list=ls(all=TRUE))
+setwd("~/Documents/gpvcm-ssvs/rvcm4gt")
 
-SEED <- 414 # ssvs
-#SEED <- 415 # novs
+#SEED <- 414 # ssvs
+SEED <- 415 # novs
 
 set.seed(SEED)
 
@@ -20,7 +21,7 @@ rm(temp)
 task_id <- SEED
 model_name <- "fake"
 N_test <- 600
-dirac <- TRUE
+dirac <- ifelse(SEED==414, TRUE, FALSE)
 datadir <- "./data/fake"
 outdir <- glue("output/{model_name}/")
 if(dirac){
